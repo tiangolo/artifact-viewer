@@ -1,5 +1,8 @@
 name: Artifact Viewer coverage status
 description: Link a GitHub commit status to the coverage report from a completed workflow run.
+branding:
+  icon: bar-chart-2
+  color: green
 inputs:
   viewer_url:
     description: Base URL of the artifact viewer.
