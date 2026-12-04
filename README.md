@@ -79,3 +79,7 @@ To run locally, sign in with the GitHub CLI first.
 ```sh
 ARTIFACT_VIEWER_TOKEN="$(gh auth token)" uv run fastapi dev
 ```
+
+## License
+
+This project is licensed under the terms of the MIT license.
