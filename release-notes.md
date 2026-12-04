@@ -2,6 +2,8 @@
 
 ## Latest Changes
 
+## 0.0.1 (2026-12-04)
+
 ### Features
 
 * Browse published GitHub Actions artifacts and link pull requests to their coverage reports.
