@@ -1,9 +1,9 @@
 name: Deploy Production
 
 on:
-  release:
-    types:
-      - published
+  push:
+    branches:
+      - main
 
 permissions: {}
 
@@ -21,7 +21,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name }}
           persist-credentials: false
       - name: Set up Python
         uses: actions/setup-python@v7.1.0
