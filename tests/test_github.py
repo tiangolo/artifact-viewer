@@ -1,5 +1,8 @@
 import json
 from functools import partial
+from io import BytesIO
+from unittest.mock import patch
+from zipfile import ZipFile
 
 import httpx2
 import jwt
@@ -9,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app import github
+from app import cache, github
 from app.main import app
 
 WORKFLOW_RUNS_URL = (
@@ -58,8 +61,10 @@ def test_github_app_installation_token(monkeypatch):
 
 @pytest.fixture
 def upstream(monkeypatch):
+    cache.artifacts.clear()
     artifact = {
-        "name": "coverage-html",
+        "id": 42,
+        "name": "coverage-summary",
         "size_in_bytes": 3,
         "expired": False,
         "workflow_run": {"id": 12},
@@ -71,7 +76,13 @@ def upstream(monkeypatch):
         ),
         "/tiangolo/example/refs/heads/release/stable/.github/artifact-viewer.yml": httpx2.Response(
             200,
-            text="workflows:\n  .github/workflows/test.yml: [coverage-html]\n  .github/workflows/docs.yml: [site]",
+            text="workflows:\n  .github/workflows/test.yml: [coverage-html, coverage-summary]\n  .github/workflows/docs.yml: [site]",
+        ),
+        WORKFLOW_RUNS_URL: httpx2.Response(
+            200, json={"workflow_runs": [workflow_run(12)]}
+        ),
+        "/repos/tiangolo/example/actions/runs/12/artifacts?name=coverage-summary": httpx2.Response(
+            200, json={"artifacts": [artifact]}
         ),
         "/repos/tiangolo/example/actions/artifacts/42": httpx2.Response(
             200, json=artifact
@@ -246,6 +257,24 @@ def test_latest_published_push(upstream):
             response.headers["location"] == "/artifacts/tiangolo/example/42/" + suffix
         )
     assert client.get(base + ".hidden").status_code == 404
+
+
+def test_cached_coverage_summary(upstream):
+    data = BytesIO()
+    with ZipFile(data, "w") as archive:
+        archive.writestr("summary.json", '{"coverage": 98.75}')
+    upstream["/file"] = httpx2.Response(200, content=data.getvalue())
+
+    client = TestClient(app)
+    url = "/latest/tiangolo/example/test.yml/coverage-summary/summary.json"
+    assert client.get(url).json() == {"coverage": 98.75}
+    with patch.object(github, "github_client") as create_client:
+        assert client.get(url).json() == {"coverage": 98.75}
+        create_client.assert_not_called()
+
+    cache.artifacts.expire(cache.artifacts.timer() + 300)
+    upstream[WORKFLOW_RUNS_URL] = httpx2.Response(200, json={"workflow_runs": []})
+    assert client.get(url).status_code == 404
 
 
 def test_latest_unpublished_or_missing(upstream):

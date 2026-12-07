@@ -10,6 +10,8 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, PositiveInt, SecretStr, ValidationError
 from pydantic_settings import BaseSettings
 
+from app.cache import cached_artifact
+
 PUBLICATION_FILE = ".github/artifact-viewer.yml"
 MAX_PUBLICATION_FILE_BYTES = 64 * 1024
 LATEST_RUN_LIMIT = 5
@@ -114,6 +116,7 @@ def public_default_branch(
     return repo["default_branch"]
 
 
+@cached_artifact()
 def latest_artifact_id(*, repository: str, workflow: str, name: str) -> int:
     path = f".github/workflows/{workflow}"
     with github_client() as client:

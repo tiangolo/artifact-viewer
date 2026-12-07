@@ -20,7 +20,7 @@ https://artifact-viewer.fastapicloud.dev/artifacts/<owner>/<repo>/<artifact-id>/
 https://artifact-viewer.fastapicloud.dev/latest/<owner>/<repo>/<workflow-file>/<artifact-name>/
 ```
 
-`/latest/` searches the workflow's five newest push runs on the default branch, including failed runs. It redirects to the first unexpired match or returns 404. Both URLs open `index.html` unless you append a file path.
+`/latest/` searches the workflow's five newest push runs on the default branch, including failed runs. It caches the first unexpired match for five minutes and redirects to it, or returns 404 if there is no match. Both URLs open `index.html` unless you append a file path.
 
 ## Coverage
 

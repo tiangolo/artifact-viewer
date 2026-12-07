@@ -1,12 +1,14 @@
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from stat import S_IFLNK
+from threading import Barrier
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app import cache, main
 
 client = TestClient(main.app)
 
@@ -34,7 +36,7 @@ def downloads(monkeypatch):
         return BytesIO(buffer.getvalue())
 
     monkeypatch.setattr(main, "download_artifact", download)
-    monkeypatch.setattr(main, "_cached_artifact", None)
+    cache.artifacts.clear()
     return calls
 
 
@@ -42,8 +44,7 @@ def test_health():
     assert client.get("/health").json() == {"status": "ok"}
 
 
-def test_artifact_navigation_and_cache(*, downloads, monkeypatch):
-    monkeypatch.setattr(main, "monotonic", lambda: 10)
+def test_artifact_navigation_and_cache(downloads):
     response = client.get("/artifacts/fastapi/fastapi/42/")
     assert response.text == "Coverage report"
     assert response.headers["content-type"].startswith("text/html")
@@ -54,7 +55,7 @@ def test_artifact_navigation_and_cache(*, downloads, monkeypatch):
     assert css.text == "body {}"
     assert css.headers["content-type"].startswith("text/css")
     assert downloads == [("fastapi/fastapi", 42)]
-    monkeypatch.setattr(main, "monotonic", lambda: 611)
+    cache.artifacts.expire(cache.artifacts.timer() + 300)
     assert client.get("/artifacts/fastapi/fastapi/42/index.html").status_code == 200
     assert client.get("/artifacts/fastapi/fastapi/43/").status_code == 200
     assert downloads == [
@@ -105,9 +106,21 @@ def test_transient_failure_is_retried(*, downloads, monkeypatch):
 
 
 def test_repository_cache_key(downloads):
-    for repository in ["fastapi/typer", "FastAPI/Typer", "tiangolo/typer"]:
+    for repository in ["fastapi/typer", "tiangolo/typer", "FastAPI/Typer"]:
         assert client.get(f"/artifacts/{repository}/42/").status_code == 200
     assert downloads == [("fastapi/typer", 42), ("tiangolo/typer", 42)]
+
+
+def test_concurrent_archive_misses_share_one_download(downloads):
+    ready = Barrier(2)
+
+    def request_file(filename):
+        ready.wait(timeout=5)
+        return client.get(f"/artifacts/fastapi/typer/42/{filename}").status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(request_file, ["index.html", "style.css"])) == [200, 200]
+    assert downloads == [("fastapi/typer", 42)]
 
 
 def test_static_site_artifact(downloads):

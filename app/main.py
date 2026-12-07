@@ -1,7 +1,6 @@
 from mimetypes import guess_file_type
 from stat import S_ISLNK
 from threading import Lock
-from time import monotonic
 from typing import Annotated
 from urllib.parse import quote
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
@@ -11,6 +10,7 @@ import httpx2
 from fastapi import Depends, FastAPI, HTTPException, Path, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 
+from app.cache import Archive, cached_artifact
 from app.github import DownloadSettings, download_artifact, latest_artifact_id
 
 app = FastAPI(title="Artifact Viewer", openapi_url=None)
@@ -29,34 +29,25 @@ ARTIFACT_HEADERS = {
     "X-Content-Type-Options": "nosniff",
 }
 
-# Keep the most recently viewed ZIP for ten minutes. A page and its assets
-# share one download, even when they arrive concurrently on a cold instance.
+# Limit simultaneous ZIP downloads on a memory-limited worker.
 _lock = Lock()
-_cached_artifact: tuple[tuple[str, int], float, ZipFile] | None = None
 
 
+@cached_artifact(key=lambda *, repository, artifact_id, **_: (repository, artifact_id))
 def get_artifact(
     *, repository: str, artifact_id: int, settings: DownloadSettings
-) -> ZipFile:
-    global _cached_artifact
-    key = (repository, artifact_id)
+) -> Archive:
     with _lock:
-        if _cached_artifact is not None:
-            cached_key, expires, archive = _cached_artifact
-            if cached_key == key and monotonic() < expires:
-                return archive
         data = download_artifact(
             repository=repository,
             artifact_id=artifact_id,
             max_zip_bytes=settings.max_zip_bytes,
         )
         # Bound the number of central directory records before ZipFile builds its index.
-        entries = data.getvalue().count(ZIP_CENTRAL_DIRECTORY_SIGNATURE)
-        if entries > settings.max_zip_entries:
+        raw = data.getvalue()
+        if raw.count(ZIP_CENTRAL_DIRECTORY_SIGNATURE) > settings.max_zip_entries:
             raise HTTPException(413, "Artifact has too many files")
-        archive = ZipFile(data)
-        _cached_artifact = (key, monotonic() + 600, archive)
-        return archive
+        return Archive(file=ZipFile(data), size=len(raw))
 
 
 def repository_name(
@@ -124,7 +115,7 @@ def artifact_file(
     try:
         archive = get_artifact(
             repository=repository, artifact_id=artifact_id, settings=settings
-        )
+        ).file
         try:
             member = archive.getinfo(filename)
         except KeyError:
