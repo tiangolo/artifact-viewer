@@ -12,6 +12,7 @@
 
 ### Internal
 
+* ⬆ Bump the github-actions group with 2 updates. PR [#1](https://github.com/tiangolo/artifact-viewer/pull/1) by [@dependabot[bot]](https://github.com/apps/dependabot).
 * ⬆ Bump the python-packages group across 1 directory with 2 updates. PR [#2](https://github.com/tiangolo/artifact-viewer/pull/2) by [@dependabot[bot]](https://github.com/apps/dependabot).
 * 💄 Add Marketplace branding to the action. PR [#5](https://github.com/tiangolo/artifact-viewer/pull/5) by [@tiangolo](https://github.com/tiangolo).
 
